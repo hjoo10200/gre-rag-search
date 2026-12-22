@@ -1,9 +1,8 @@
 import argparse
-import asyncio
 from pathlib import Path
 
 import pandas as pd
-from openai import AsyncOpenAI
+from openai import OpenAI
 from ragas.llms import llm_factory
 from ragas.metrics.collections import ContextPrecision, ContextRecall
 
@@ -18,10 +17,10 @@ def load_dataset(search_files, ground_truth):
     return search_results.merge(references, on="question_id")
 
 
-async def evaluate_dataset(dataset, diagnosis_threshold):
+def evaluate_dataset(dataset, diagnosis_threshold):
     # 모든 검색 조건에 동일한 평가 모델과 RAGAS 지표를 사용한다.
     scores = []
-    async with AsyncOpenAI() as client:
+    with OpenAI() as client:
         llm = llm_factory("gpt-6.2-sol", client=client, reasoning_effort="medium")
         precision = ContextPrecision(llm=llm)
         recall = ContextRecall(llm=llm)
@@ -33,8 +32,8 @@ async def evaluate_dataset(dataset, diagnosis_threshold):
                 "reference": row.reference,
             }
             if row.retrieved_contexts:
-                precision_score = float((await precision.ascore(**sample)).value)
-                recall_score = float((await recall.ascore(**sample)).value)
+                precision_score = float(precision.score(**sample).value)
+                recall_score = float(recall.score(**sample).value)
             else:
                 precision_score = recall_score = 0.0
 
@@ -74,7 +73,7 @@ def save_results(results, output_dir):
     print(summary.to_string(index=False))
 
 
-async def main():
+def main():
     evaluation_dir = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description="GRE RAG 검색 품질 평가")
     parser.add_argument("search_files", type=Path, nargs="+")
@@ -90,9 +89,9 @@ async def main():
 
     args.output_dir.mkdir(parents=True, exist_ok=False)
     dataset.to_json(args.output_dir / "evaluation_dataset.jsonl", orient="records", lines=True, force_ascii=False)
-    results = await evaluate_dataset(dataset, args.diagnosis_threshold)
+    results = evaluate_dataset(dataset, args.diagnosis_threshold)
     save_results(results, args.output_dir)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
