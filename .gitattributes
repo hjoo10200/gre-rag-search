@@ -1,0 +1,5 @@
+/gradlew text eol=lf
+*.java text eol=lf
+*.bat text eol=crlf
+*.jar binary
+inputs/policyrag/ebay/*.html -text -whitespace

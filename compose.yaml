@@ -1,0 +1,19 @@
+services:
+  pgvector:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: gre_rag_search
+      POSTGRES_USER: gre_rag_search
+      POSTGRES_PASSWORD: ${GRE_RAG_DB_PASSWORD:?Set GRE_RAG_DB_PASSWORD}
+    ports:
+      - '127.0.0.1:15440:5432'
+    volumes:
+      - rag-search-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gre_rag_search -d gre_rag_search']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  rag-search-data:
