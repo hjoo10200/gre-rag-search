@@ -79,6 +79,7 @@ public class SearchRunner implements ApplicationRunner {
 
     Path queryFile = Path.of(environment.getRequiredProperty("gre.rag.query-file"));
     List<String> queries = Files.readAllLines(queryFile);
+    boolean jsonl = queryFile.getFileName().toString().endsWith(".jsonl");
     if (queries.isEmpty() || queries.stream().anyMatch(String::isBlank)) {
       throw new IllegalArgumentException("검색어 파일은 비어 있거나 빈 줄을 포함할 수 없습니다.");
     }
@@ -93,6 +94,12 @@ public class SearchRunner implements ApplicationRunner {
         Files.newBufferedWriter(output, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
       for (int i = 0; i < queries.size(); i++) {
         String query = queries.get(i);
+        String questionId = "Q%02d".formatted(i + 1);
+        if (jsonl) {
+          var question = json.readTree(query);
+          questionId = question.path("question_id").asString();
+          query = question.path("user_input").asString();
+        }
         long start = System.nanoTime();
         var documents = searchService.search(query);
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
@@ -112,7 +119,7 @@ public class SearchRunner implements ApplicationRunner {
         }
         var row = new LinkedHashMap<String, Object>();
         row.put("condition", condition);
-        row.put("question_id", "Q%02d".formatted(i + 1));
+        row.put("question_id", questionId);
         row.put("query", query);
         row.put("retrieved_contexts", contexts);
         row.put("retrieved_chunks", chunks);

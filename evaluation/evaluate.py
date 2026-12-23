@@ -17,15 +17,18 @@ def load_dataset(search_files, ground_truth):
     return search_results.merge(references, on="question_id")
 
 
-def evaluate_dataset(dataset, diagnosis_threshold):
+def evaluate_dataset(dataset, diagnosis_threshold, score_file):
     # 모든 검색 조건에 동일한 평가 모델과 RAGAS 지표를 사용한다.
-    scores = []
+    scores = pd.read_csv(score_file).to_dict("records") if score_file.exists() else []
+    completed = {(score["condition"], score["question_id"]) for score in scores}
     with OpenAI() as client:
-        llm = llm_factory("gpt-6.2-sol", client=client, reasoning_effort="medium")
+        llm = llm_factory("gpt-6-luna", client=client, reasoning_effort="low", max_tokens=8192)
         precision = ContextPrecision(llm=llm)
         recall = ContextRecall(llm=llm)
 
         for row in dataset.itertuples(index=False):
+            if (row.condition, row.question_id) in completed:
+                continue
             sample = {
                 "user_input": row.user_input,
                 "retrieved_contexts": row.retrieved_contexts,
@@ -43,7 +46,7 @@ def evaluate_dataset(dataset, diagnosis_threshold):
             if recall_score < diagnosis_threshold:
                 diagnosis.append("필수 근거 누락 점검")
 
-            scores.append({
+            score = {
                 "condition": row.condition,
                 "question_id": row.question_id,
                 "user_input": row.user_input,
@@ -54,7 +57,11 @@ def evaluate_dataset(dataset, diagnosis_threshold):
                 "diagnosis": " / ".join(diagnosis) or "기준 충족",
                 "latency_ms": row.latency_ms,
                 "context_tokens": row.context_tokens,
-            })
+            }
+            pd.DataFrame([score]).to_csv(
+                score_file, mode="a", header=not score_file.exists(), index=False, encoding="utf-8-sig"
+            )
+            scores.append(score)
             print(f"{row.condition} / {row.question_id}: {precision_score:.3f}, {recall_score:.3f}")
     return pd.DataFrame(scores)
 
@@ -87,9 +94,13 @@ def main():
     if dataset.empty:
         return
 
-    args.output_dir.mkdir(parents=True, exist_ok=False)
-    dataset.to_json(args.output_dir / "evaluation_dataset.jsonl", orient="records", lines=True, force_ascii=False)
-    results = evaluate_dataset(dataset, args.diagnosis_threshold)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    dataset_file = args.output_dir / "evaluation_dataset.jsonl"
+    dataset_json = dataset.to_json(orient="records", lines=True, force_ascii=False)
+    if dataset_file.exists() and dataset_file.read_text(encoding="utf-8") != dataset_json:
+        raise ValueError("기존 평가 데이터와 다릅니다. 새 output-dir을 지정하세요.")
+    dataset_file.write_text(dataset_json, encoding="utf-8")
+    results = evaluate_dataset(dataset, args.diagnosis_threshold, args.output_dir / "evaluation_scores.csv")
     save_results(results, args.output_dir)
 
 
